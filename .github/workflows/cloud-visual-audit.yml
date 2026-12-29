@@ -1,0 +1,71 @@
+name: Cloud Visual Audit (3 Screen Widths)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: "Public URL of the rebuilt site or Pages preview"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  screenshot-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Cache Playwright Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-v1
+
+      - name: Install Playwright Chromium & capture 390/768/1440 px
+        env:
+          TARGET_URL: ${{ inputs.target_url }}
+        run: |
+          mkdir -p docs/audit
+          npm init -y >/dev/null 2>&1
+          npm install --no-save --ignore-scripts playwright
+          npx playwright install chromium
+          node -e '
+            const { chromium } = require("playwright");
+            (async () => {
+              const browser = await chromium.launch({ args: ["--no-sandbox"] });
+              for (const [label, w, h] of [["mobile",390,844],["tablet",768,1024],["desktop",1440,900]]) {
+                const page = await browser.newPage({ viewport: { width: w, height: h } });
+                await page.goto(process.env.TARGET_URL, { waitUntil: "networkidle", timeout: 45000 });
+                await page.screenshot({ path: `docs/audit/${label}.png`, fullPage: true });
+                await page.close();
+              }
+              await browser.close();
+            })();
+          '
+
+      - name: Generate mobile-friendly HTML report (docs/ is the Pages root)
+        run: |
+          cat > docs/index.html << 'EOF'
+          <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>Craft Cloud Visual Audit</title>
+          <style>body{font-family:system-ui;background:#0d1117;color:#e6edf3;padding:16px}img{max-width:100%;border:1px solid #30363d;border-radius:8px;margin-bottom:20px}</style>
+          </head><body><h1>3-Width Clean-Room Visual Audit</h1>
+          <h2>Mobile (390×844)</h2><img src="audit/mobile.png" loading="lazy">
+          <h2>Tablet (768×1024)</h2><img src="audit/tablet.png" loading="lazy">
+          <h2>Desktop (1440×900)</h2><img src="audit/desktop.png" loading="lazy">
+          </body></html>
+          EOF
+
+      - name: Commit report (Pages reads docs/ on main)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/
+          git diff --cached --quiet || git commit -m "audit: refresh 3-width screenshots"
+          git push

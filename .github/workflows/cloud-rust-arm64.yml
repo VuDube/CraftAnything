@@ -1,0 +1,58 @@
+name: Cloud Native ARM64 Rust Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: "Crate to build (default: all)"
+        required: false
+        default: "all"
+      release_tag:
+        description: "Tag for the output release asset"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry & target (10 GB repo cache pool)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            workspace/target/
+          key: arm64-cargo-${{ hashFiles('workspace/**/Cargo.lock') }}
+          restore-keys: arm64-cargo-
+
+      - name: Build release binary (native ARM64, 4 vCPU / 16 GB RAM)
+        working-directory: workspace
+        run: |
+          if [ "${{ inputs.package }}" = "all" ]; then
+            cargo build --release --workspace
+          else
+            cargo build --release -p "${{ inputs.package }}"
+          fi
+          mkdir -p ../dist
+          find target/release -maxdepth 1 -type f -executable -exec cp {} ../dist/ \;
+          tar -czf "../build-arm64-${{ inputs.release_tag }}.tar.gz" -C ../dist .
+
+      - name: Publish to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ inputs.release_tag }}" \
+            "build-arm64-${{ inputs.release_tag }}.tar.gz" \
+            --title "ARM64 Build ${{ inputs.release_tag }}" \
+            --notes "Built natively on ubuntu-24.04-arm (4 vCPU, 16 GB RAM)" || \
+          gh release upload "${{ inputs.release_tag }}" \
+            "build-arm64-${{ inputs.release_tag }}.tar.gz" --clobber
