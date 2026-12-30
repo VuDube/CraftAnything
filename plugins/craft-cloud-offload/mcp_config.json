@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "craft-cloud-offload": {
+      "command": "/system/bin/sh",
+      "args": [
+        "-c",
+        "exec /system/bin/sh \"${PLUGIN_ROOT}/mcp/bin/start-mcp.sh\""
+      ],
+      "env": {
+        "CLOUD_OWNER": "VuDube",
+        "CLOUD_REPO": "CraftAnything"
+      }
+    }
+  }
+}

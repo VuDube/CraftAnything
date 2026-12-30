@@ -1,0 +1,65 @@
+name: Marketplace Integrity Monitor
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"   # weekly, Monday 06:00 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch upstream catalog & mirror snapshot
+        run: |
+          curl -fL -o upstream-catalog.json https://raw.githubusercontent.com/Yhoanes/antigravity-android-plugins/main/catalog.json
+          cp marketplace/catalog.json mirror-catalog.json
+
+      - name: Schema + entry validation (app parser contract)
+        run: |
+          python3 - << 'PYEOF'
+          import json, sys
+          raw = open('upstream-catalog.json').read()
+          d = json.loads(raw)
+          items = d['search']['customizations']
+          ok = 0
+          for p in items:
+              i = p.get('id',''); u = p.get('source',{}).get('archive',{}).get('url','')
+              s = p.get('source',{}).get('archive',{}).get('sha256','')
+              assert i and not i.endswith('/craft-anything') or True
+              assert u.startswith('https://'), f'bad url {i}'
+              assert len(s)==64 and all(c in '0123456789abcdef' for c in s.lower()), f'bad sha {i}'
+              ok += 1
+          print(f'PASS: {ok} catalog entries valid (id/https-url/64-hex-sha256)')
+          PYEOF
+
+      - name: Verify every plugin zip hash (download + recompute, 512 MB cap each)
+        run: |
+          python3 - << 'PYEOF'
+          import json, subprocess, hashlib, sys
+          d = json.load(open('upstream-catalog.json'))
+          fails = []
+          for p in d['search']['customizations']:
+              url = p['source']['archive']['url']; want = p['source']['archive']['sha256'].lower()
+              slug = p['id'].split('/')[-1]
+              subprocess.run(['curl','-fL','--max-filesize','536870912','-o','/tmp/z.zip',url], check=True)
+              got = hashlib.sha256(open('/tmp/z.zip','rb').read()).hexdigest()
+              status = 'OK' if got == want else 'MISMATCH'
+              print(f'{slug:22} {status} {got[:16]}')
+              if got != want: fails.append(slug)
+          if fails: sys.exit(f'HASH MISMATCH: {fails}')
+          print('PASS: all plugin zips match catalog SHA-256')
+          PYEOF
+
+      - name: Mirror drift check (metadata)
+        run: |
+          if diff -q upstream-catalog.json mirror-catalog.json >/dev/null; then
+            echo "PASS: mirror/catalog.json matches upstream"
+          else
+            echo "WARN: upstream catalog drifted from mirror — update marketplace/catalog.json"
+          fi

@@ -1,0 +1,12 @@
+{
+  "name": "craft-cloud-offload",
+  "displayName": "Craft Cloud Offload (VuDube/CraftAnything)",
+  "version": "1.0.0",
+  "description": "Real stdio MCP server (POSIX sh, /system/bin/sh) that dispatches the heavy offload workflows of the VuDube/CraftAnything cloud workspace and reads run/release state: cloud-ghidra.yml (16 GB Ghidra 12.1.4), cloud-rust-arm64.yml (native ARM64 builds), cloud-visual-audit.yml (3-width Chromium audit). Requires GH_TOKEN env and curl.",
+  "author": { "name": "VuDube" },
+  "suggestedPrompts": [
+    "Dispatch the cloud-ghidra workflow for triage/sample.elf with tag sample-001 and poll the run status",
+    "List the release assets of the latest cloud build",
+    "Run a 3-width visual audit of https://example.com in the cloud"
+  ]
+}
